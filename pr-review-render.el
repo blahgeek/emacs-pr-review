@@ -987,7 +987,7 @@ it can be displayed in a single line."
     (magit-insert-section (pr-review--diff-section)
       (magit-insert-heading
         (let-alist pr
-          (concat (format "Files changed (%s files; %s additions, %s deleletions)"
+          (concat (format "Files changed (%s files; %s additions, %s deletions)"
                           (length .files.nodes)
                           (apply #'+ (mapcar (lambda (x) (alist-get 'additions x)) .files.nodes))
                           (apply #'+ (mapcar (lambda (x) (alist-get 'deletions x)) .files.nodes)))
