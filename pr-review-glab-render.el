@@ -260,7 +260,7 @@
       (insert "\n"))
     (magit-insert-section (pr-review--diff-section)
       (magit-insert-heading
-        (concat (format "Files changed (%s files; %s additions, %s deleletions)"
+        (concat (format "Files changed (%s files; %s additions, %s deletions)"
                         .diffStatsSummary.fileCount
                         .diffStatsSummary.additions
                         .diffStatsSummary.deletions)
