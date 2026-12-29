@@ -34,6 +34,22 @@
   "Face used for title."
   :group 'pr-review)
 
+(defface pr-review-heading
+  '((t :inherit magit-section-heading :weight bold :height 1.08))
+  "Heading for major parts of a pull request."
+  :group 'pr-review)
+
+(defface pr-review-discussion-heading
+  '((t :inherit magit-section-secondary-heading :weight semi-bold))
+  "Heading for individual reviews, comments and threads."
+  :group 'pr-review)
+
+(defface pr-review-divider
+  '((((type tty)) :inherit shadow :underline t)
+    (t :inherit shadow :strike-through t))
+  "Rule above a major pull request heading."
+  :group 'pr-review)
+
 (defface pr-review-state-face
   '((t :inherit bold))
   "Face used for default state keywords."

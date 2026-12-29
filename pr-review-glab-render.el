@@ -276,9 +276,8 @@
     (let-alist pr
       (oset section title .title)
       (oset section updatable .userPermissions.updateMergeRequest)
-      (magit-insert-heading
-        (propertize (alist-get 'title pr) 'face 'pr-review-title-face)))
-    (insert "\n")
+      ;; The root cannot fold.  Leave its Magit content slot empty.
+      (insert (propertize .title 'face 'pr-review-title-face) "\n\n"))
     (pr-review--glab-insert-pr-body pr diff)))
 
 (provide 'pr-review-glab-render)
