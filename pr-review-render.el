@@ -29,10 +29,9 @@
 (require 'magit-section)
 (require 'magit-diff)
 (require 'markdown-mode)
-(require 'shr)
+(require 'pr-review-html)
 
 (defvar-local pr-review--diff-begin-point 0)
-(defvar-local pr-review--char-pixel-width 0)
 (defvar pr-review--last-read-time nil)  ;; dynamically bound. only assigned temporarily. see pr-review-open
 
 (defvar-local pr-review--in-diff-review-thread-links nil
@@ -54,6 +53,36 @@ Format: list of (goto-diff-line-args  title  details  href-id)")
   "Display icons in the fringe indicating PR-review comments."
   :type 'boolean
   :group 'pr-review)
+
+(defun pr-review--divider (start)
+  "Use the blank line before START without touching Magit's heading overlay."
+  (save-excursion
+    (goto-char start)
+    (when (and (bolp) (zerop (forward-line -1)) (eolp))
+      (let ((overlay (make-overlay (point) start)))
+        (overlay-put overlay 'evaporate t)
+        (overlay-put overlay 'before-string
+                     (propertize " " 'face 'pr-review-divider
+                                 'display '(space :align-to (- right 1))))))))
+
+(defun pr-review--style-heading ()
+  "Style only the heading of the PR section Magit just inserted."
+  (let* ((section magit-insert-section--current)
+         (content (oref section content))
+         (face (pcase (oref section type)
+                 ((or 'pr-review--description-section 'pr-review--check-section
+                      'pr-review--commit-section 'pr-review--diff-section)
+                  'pr-review-heading)
+                 ((or 'pr-review--event-section 'pr-review--review-section
+                      'pr-review--comment-section 'pr-review--review-thread-section
+                      'pr-review--review-thread-item-section)
+                  'pr-review-discussion-heading))))
+    (when (eq face 'pr-review-heading)
+      (pr-review--divider (oref section start)))
+    ;; The insertion hook runs before Magit sets `end'.  Keep semantic
+    ;; faces (authors, check results, etc.) ahead of the heading face.
+    (when (and face content (< content (point)))
+      (add-face-text-property (oref section start) (1- content) face t))))
 
 (defun pr-review--format-timestamp (str)
   "Convert and format timestamp STR from json."
@@ -93,81 +122,6 @@ Format: list of (goto-diff-line-args  title  details  href-id)")
   "Make a link (as string) of URL with TITLE."
   (button-buttonize (propertize title 'face 'pr-review-link-face)
                     (lambda (_) (browse-url url))))
-
-(defun pr-review--dom-string (dom)
-  "Return string of DOM."
-  (mapconcat (lambda (sub)
-               (if (stringp sub)
-                   sub
-                 (pr-review--dom-string sub)))
-             (dom-children dom) ""))
-
-(defun pr-review--shr-tag-div (dom)
-  "Rendering div tag as DOM in shr, with special handle for suggested-changes."
-  (if (not (string-match-p ".*suggested-changes.*" (or (dom-attr dom 'class) "")))
-      (shr-tag-div dom)
-    (let ((tbody (dom-by-tag dom 'tbody)))
-      (let ((shr-current-font 'pr-review-info-state-face))
-        (shr-insert "* Suggested change:")
-        (insert "\n"))
-      (dolist (tr (dom-non-text-children tbody))
-        (dolist (td (dom-non-text-children tr))
-          (let ((classes (split-string (or (dom-attr td 'class) ""))))
-            (cond
-             ((member "blob-num" classes) t)
-             ((member "blob-code-deletion" classes)
-              (let ((shr-current-font 'diff-indicator-removed))
-                (shr-insert "-"))
-              (insert (propertize (concat (pr-review--dom-string td)
-                                          "\n")
-                                  'face 'diff-removed)))
-             ((member "blob-code-addition" classes)
-              (let ((shr-current-font 'diff-indicator-added))
-                (shr-insert "+"))
-              (insert (propertize (concat (pr-review--dom-string td)
-                                          "\n")
-                                  'face 'diff-added)))
-             (t
-              (shr-generic td)))))))))
-
-(defun pr-review--insert-html (body &optional indent extra-face)
-  "Insert html content BODY.
-INDENT is an optional number, if provided,
-INDENT count of spaces are added at the start of every line.
-If EXTRA-FACE is given, it is added to the inserted text
-in addition to other faces."
-  (let ((shr-indentation (* (or indent 0) pr-review--char-pixel-width))
-        (shr-external-rendering-functions '((div . pr-review--shr-tag-div)))
-        (start (point))
-        end
-        dom)
-    (with-temp-buffer
-      (insert body)
-      (setq dom (libxml-parse-html-region (point-min) (point-max))))
-    ;; narrow the buffer and insert dom. otherwise there would be an extra new line at start
-    (save-restriction
-      (insert " ")
-      (narrow-to-region start (1+ start))
-      (goto-char start)
-      (shr-insert-document dom)
-      ;; delete the inserted " "
-      (delete-char 1)
-      (setq end (point)))
-    (when (> shr-indentation 0)
-      ;; shr-indentation does not work for images and code block
-      ;; let's fix it: prepend space for any lines that does not starts with a space
-      ;; (but we still need to use shr-indentation because otherwise the line will be too long)
-      (save-excursion
-        (goto-char start)
-        (while (not (eobp))
-          (unless (or (looking-at-p "\n")
-                      (eq 'space (car-safe (get-text-property (point) 'display))))
-            (beginning-of-line)
-            (insert (propertize " " 'display `(space :width (,shr-indentation)))))
-          (forward-line))))
-    ;; additional face for the inserted region
-    (when extra-face
-      (add-face-text-property start end extra-face))))
 
 (defun pr-review--maybe-insert-reactions (reaction-group &optional indent)
   "Insert REACTION-GROUP if not nil.
@@ -1010,9 +964,8 @@ it can be displayed in a single line."
     (let-alist pr
       (oset section title .title)
       (oset section updatable .viewerCanUpdate)
-      (magit-insert-heading
-        (propertize (alist-get 'title pr) 'face 'pr-review-title-face)))
-    (insert "\n")
+      ;; The root cannot fold.  Leave its Magit content slot empty.
+      (insert (propertize .title 'face 'pr-review-title-face) "\n\n"))
     (pr-review--insert-pr-body pr diff)))
 
 

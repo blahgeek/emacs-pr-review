@@ -146,6 +146,13 @@ Which means that all sections are collapsed."
                                         pr-review--commit-section
                                         pr-review--description-section
                                         pr-review--event-section))
+  ;; Magit 4.0 only supports fringe bitmaps and ellipses.
+  (when (boundp 'magit-section-visibility-indicators)
+    (let ((arrows (if (and (char-displayable-p ?▶) (char-displayable-p ?▼))
+                      '(?▶ . ?▼) '(?> . ?v))))
+      (setq-local magit-section-visibility-indicators (list arrows arrows)
+                  left-margin-width (max 2 (or left-margin-width 0)))))
+  (add-hook 'magit-insert-section-hook #'pr-review--style-heading nil t)
   (when pr-review-fringe-icons
     (unless (and left-fringe-width (>= left-fringe-width 16))
       (setq left-fringe-width 16)))
@@ -235,15 +242,16 @@ and it will jump to first unread comment if ANCHOR is nil."
     (setq-local pr-review--pr-path (list repo-owner repo-name pr-id)
                 pr-review--host host
                 pr-review--forge (plist-get (pr-review--ghub-common-request-args) :forge))
+    ;; SHR and the comparison layout measure the selected window.
+    (funcall (if new-window
+                 'switch-to-buffer-other-window
+               'switch-to-buffer)
+             (current-buffer))
     (let ((pr-review--last-read-time last-read-time))
       (pr-review-refresh))
     (unless (and anchor (pr-review-goto-database-id anchor))
       (when-let ((m (text-property-search-forward 'pr-review-unread t t)))
         (goto-char (prop-match-beginning m))))
-    (funcall (if new-window
-                 'switch-to-buffer-other-window
-               'switch-to-buffer)
-             (current-buffer))
     ;; for some known reason, recenter only works reliably after a redisplay
     (redisplay)
     (recenter)))
